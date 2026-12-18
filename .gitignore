@@ -1,0 +1,37 @@
+# ------- 项目数据（非交付物）-------
+.workbuddy/
+
+# ------- OS -------
+.DS_Store
+Thumbs.db
+
+# ------- Python -------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# ------- 测试 / 类型 / Lint 缓存 -------
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+htmlcov/
+
+# ------- 本地配置与密钥 -------
+.env
+*.local
+server-python/*.db
+server-python/*.db-shm
+server-python/*.db-wal
+
+# ------- 鸿蒙构建产物与本地配置（harmony/.gitignore 已覆盖，此处兜底）-------
+harmony/.idea/
+harmony/.hvigor/
+harmony/oh_modules/
+harmony/node_modules/
+harmony/local.properties
+harmony/**/build/
+harmony/.cxx/

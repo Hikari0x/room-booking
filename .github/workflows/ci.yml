@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  backend:
+    name: 后端静态检查与测试
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server-python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: 安装依赖
+        run: pip install -r requirements.txt
+      - name: Lint (ruff)
+        run: ruff check app tests
+      - name: 类型检查 (mypy strict)
+        run: mypy app
+      - name: 单元测试 + 属性测试 + 并发测试
+        run: python -m pytest tests -q

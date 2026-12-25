@@ -3,7 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="ROOM_BOOKING_", env_file=BASE_DIR / ".env", extra="ignore"
     )
+
+    # ---- 运行模式 ----
+    production: bool = False  # true 时强制校验密钥/CORS/演示口令，缺配即拒绝启动
 
     # ---- 持久化 ----
     database_url: str = f"sqlite:///{BASE_DIR / 'room_booking.db'}"
@@ -55,6 +58,31 @@ class Settings(BaseSettings):
         if v < 100_000:
             raise ValueError("PBKDF2 迭代次数不应低于 100000")
         return v
+
+    @model_validator(mode="after")
+    def _check_production(self) -> "Settings":
+        """生产模式禁止使用内置默认密钥、通配 CORS 与默认演示口令。"""
+        if not self.production:
+            return self
+        defaults = type(self).model_fields
+        placeholders = ("replace-with", "change-me")
+        problems: list[str] = []
+        secret = self.jwt_secret.lower()
+        if self.jwt_secret == defaults["jwt_secret"].default or any(
+            p in secret for p in placeholders
+        ):
+            problems.append("ROOM_BOOKING_JWT_SECRET 必须替换为随机密钥")
+        origins = {o.strip() for o in self.cors_origins.split(",") if o.strip()}
+        if not origins or "*" in origins:
+            problems.append("ROOM_BOOKING_CORS_ORIGINS 必须显式列出前端域名")
+        password = self.demo_password.lower()
+        if self.demo_password == defaults["demo_password"].default or any(
+            p in password for p in placeholders
+        ):
+            problems.append("ROOM_BOOKING_DEMO_PASSWORD 必须替换为强口令")
+        if problems:
+            raise ValueError("生产模式配置不合规：" + "；".join(problems))
+        return self
 
 
 @lru_cache

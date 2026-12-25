@@ -23,7 +23,7 @@ Swagger：`http://localhost:8000/docs`。演示账号密码统一 `123456`（可
 | `admin` | 管理员 | 负责资源的审批、委托、违规登记 |
 | `liming` / `zhanghua` | 申请人 | 查资源、提交/候补预约、查看通知 |
 
-鸿蒙端用 DevEco Studio 打开 `harmony/` 运行；真机调试把 `Session.ets` 的 `baseUrl` 改为电脑局域网 IP。命令行编译：
+鸿蒙端用 DevEco Studio 打开 `harmony/` 运行；真机调试或上线前改 `EnvConfig.ets` 的 `API_BASE_URL`。命令行编译：
 
 ```bash
 cd harmony
@@ -65,7 +65,7 @@ DEVECO_SDK_HOME=/Applications/DevEco-Studio.app/Contents/sdk \
 cd server-python && source .venv/bin/activate
 ruff check app tests          # All checks passed!
 mypy app                      # Success: no issues found in 20 source files
-python -m pytest tests -q     # 41 passed（规则/API/并发/增强能力/OpenAPI 契约）
+python -m pytest tests -q     # 46 passed（规则/API/并发/增强能力/生产配置/OpenAPI 契约）
 python verify_live.py         # ALL_LIVE_CHECKS_PASSED（需先启动服务）
 ```
 
@@ -90,13 +90,33 @@ server-python/app/
   auth.py / schemas.py / enums.py / errors.py / config.py / seed.py
 server-python/tests/  # 规则/API/并发/增强能力/契约测试
 harmony/entry/src/main/ets/
-  model/ Types.ets / Session.ets
+  model/ Types.ets / Session.ets / EnvConfig.ets
   service/ Api.ets / TimeUtil.ets
   pages/ 登录/资源/预约列表/详情/新建/审批/通知/看板
 ```
 
-## 生产化待办
+## 上线配置
 
-- 用 `.env` 覆盖 `ROOM_BOOKING_JWT_SECRET`（≥32 字节）与 `CORS_ORIGINS`（显式域名），关闭默认演示口令。
-- 真机调试更新 `Session.ets` 的 `baseUrl`；HAP 需 DevEco 签名后安装。
-- 首版用 SQLite；多实例部署需迁移至支持行级锁的关系库（幂等/冲突事务语义需相应调整）。
+**后端**（`cd server-python`）：
+
+```bash
+cp .env.example .env
+python3 -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+编辑 `.env`：填入生成的 `ROOM_BOOKING_JWT_SECRET`、真实前端域名 `ROOM_BOOKING_CORS_ORIGINS`、强口令 `ROOM_BOOKING_DEMO_PASSWORD`。开启 `ROOM_BOOKING_PRODUCTION=true` 后，上述任一仍为默认或占位值时服务会直接拒绝启动（含测试保障）。
+
+首次部署初始化数据，之后勿重复执行 `--reset`；生产建议置于 Nginx/Caddy 反向代理后启用 HTTPS，由代理负责限流与 TLS：
+
+```bash
+python -m app.seed --reset
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+数据落在 `server-python/room_booking.db`，上线后需定期备份（WAL 模式下建议停服或用 SQLite `.backup`）。多实例部署须迁移至支持行级锁的关系库，并相应调整幂等与冲突事务语义。
+
+**鸿蒙端**：
+
+1. 改 `harmony/entry/src/main/ets/model/EnvConfig.ets` 的 `API_BASE_URL` 为 HTTPS 域名（真机调试填电脑局域网 IP），重新执行 `assembleHap`。
+2. DevEco Studio → `File > Project Structure > Signing Configs`，填入自己的 `.p12` / `.cer` / `.p7b` 并配置签名，生成可安装 HAP（命令行产物为 unsigned，仅能用于验证编译）。
+3. 后端 `CORS_ORIGINS` 须与前端实际访问域名一致。

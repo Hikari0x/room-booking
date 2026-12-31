@@ -2,9 +2,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from app.domain_rules import assert_transition, overlaps
-from app.enums import ReservationStatus
-from app.errors import AppError
+from app.domain import AppError, assert_transition, overlaps
+from app.models import ReservationStatus
 
 # hypothesis 是可选依赖；缺失时用 pytest 的参数化替代
 try:

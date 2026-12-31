@@ -1,6 +1,6 @@
 from conftest import iso, login, tomorrow_ms
 
-from app.domain_rules import now_ms
+from app.domain import now_ms
 
 
 def test_login_and_me(client):

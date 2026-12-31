@@ -4,9 +4,8 @@ from conftest import iso, login, tomorrow_ms
 
 from app.config import get_settings
 from app.database import SessionLocal
-from app.enums import ReservationStatus, Role
-from app.models import Delegation, Reservation, User
-from app.security import hash_password, verify_password
+from app.domain import hash_password, verify_password
+from app.models import Delegation, Reservation, ReservationStatus, Role, User
 
 # ---------------- 地基：密码哈希 ----------------
 

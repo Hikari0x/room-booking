@@ -1,35 +1,30 @@
-"""API 数据契约：请求校验与响应序列化，所有时间对外用 ISO8601 字符串。"""
+"""API 数据契约：请求校验与响应序列化。"""
 
 from datetime import datetime, timezone
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .enums import NotificationType, ReservationStatus, ResourceType, Role
+from .models import NotificationType, Reservation, ReservationStatus, ResourceType, Role
 
 
-def to_iso(ms: int) -> str:
-    dt = datetime.fromtimestamp(ms / 1000, tz=timezone.utc).astimezone()
-    return dt.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+class OrmModel(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class IdOut(OrmModel):
+    id: int
 
 
 def _parse_ms(value: str) -> int:
-    """接受 ISO8601 字符串、数字毫秒，统一转成 int 毫秒。"""
+    """接受 ISO8601 字符串或数字毫秒，统一转成 int 毫秒。"""
     if isinstance(value, (int, float)):
         return int(value)
-    if value.endswith("Z"):
-        value = value[:-1] + "+00:00"
-    dt = datetime.fromisoformat(value)
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return int(dt.timestamp() * 1000)
+    dt = datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
+    return int((dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt).timestamp() * 1000)
 
 
-# ---------------- 用户与权限 ----------------
-
-
-class UserOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: int
+class UserOut(IdOut):
     name: str
     username: str
     role: Role
@@ -56,20 +51,14 @@ class DelegateIn(BaseModel):
     admin_id: int = Field(gt=0)
 
 
-class DelegateOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class DelegateOut(OrmModel):
     resource_id: int
     admin_id: int
     admin_name: str = ""
     created_at_ms: int
 
 
-# ---------------- 资源 ----------------
-
-
-class ResourceOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: int
+class ResourceOut(IdOut):
     name: str
     type: ResourceType
     location: str
@@ -90,22 +79,12 @@ class ResourceDetail(ResourceOut):
     busy_slots: list[BusySlot]
 
 
-# ---------------- 预约 ----------------
-
-
 class ReservationCreate(BaseModel):
     resource_id: int = Field(gt=0)
     start_at: str
     end_at: str
     note: str = Field(default="", max_length=200)
-    # 冲突时是否转入候补队列（默认拒绝，保持原有语义）
     allow_waitlist: bool = False
-
-    @field_validator("start_at", "end_at")
-    @classmethod
-    def _check_time(cls, v: str) -> str:
-        _parse_ms(v)
-        return v
 
     @model_validator(mode="after")
     def _check_order(self) -> "ReservationCreate":
@@ -126,9 +105,7 @@ class DecisionIn(BaseModel):
     reason: str = Field(default="", max_length=200)
 
 
-class ReservationOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: int
+class ReservationOut(IdOut):
     resource_id: int
     resource_name: str = ""
     applicant_id: int
@@ -141,6 +118,12 @@ class ReservationOut(BaseModel):
     created_at_ms: int
     reviewed_by: int | None = None
     reviewed_at_ms: int | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _names(cls, data: Any) -> Any:
+        return ({**data.__dict__, "resource_name": data.resource.name,
+                 "applicant_name": data.applicant.name} if isinstance(data, Reservation) else data)
 
 
 class TemplateCreate(BaseModel):
@@ -157,9 +140,7 @@ class TemplateCreate(BaseModel):
         return self
 
 
-class TemplateOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: int
+class TemplateOut(IdOut):
     resource_id: int
     weekday: int
     start_minute: int
@@ -168,32 +149,13 @@ class TemplateOut(BaseModel):
     enabled: bool
 
 
-# ---------------- 通知与审计 ----------------
-
-
-class NotificationOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: int
+class NotificationOut(IdOut):
     type: NotificationType
     title: str
     content: str
     related_id: int | None = None
     is_read: bool
     created_at_ms: int
-
-
-class AuditOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: int
-    actor_id: int
-    action: str
-    target_type: str
-    target_id: int
-    detail: str
-    created_at_ms: int
-
-
-# ---------------- 统计与报表 ----------------
 
 
 class OccupancyItem(BaseModel):
@@ -220,16 +182,11 @@ class StatsOut(BaseModel):
     occupancy: list[OccupancyItem]
 
 
-class ViolationOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: int
+class ViolationOut(IdOut):
     user_id: int
     reservation_id: int | None = None
     reason: str
     created_at_ms: int
-
-
-# ---------------- 认证 ----------------
 
 
 class LoginIn(BaseModel):

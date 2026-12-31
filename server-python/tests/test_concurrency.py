@@ -5,9 +5,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from conftest import iso, tomorrow_ms
 
 from app.database import SessionLocal, write_transaction
-from app.enums import ReservationStatus
-from app.errors import AppError
-from app.models import Reservation, Resource, User
+from app.domain import AppError
+from app.models import Reservation, ReservationStatus, Resource, User
 from app.schemas import ReservationCreate
 from app.service import create_reservation
 

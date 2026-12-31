@@ -15,6 +15,8 @@ python -m app.seed --reset
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
+也可直接 `python app/main.py` 启动（入口为 `app/main.py` 的 `__main__` 块，默认监听 `127.0.0.1:8000`）；IDE 中可直接运行 `Backend (app.main)` 配置。
+
 Swagger：`http://localhost:8000/docs`。演示账号密码统一 `123456`（可用 `.env` 的 `ROOM_BOOKING_DEMO_PASSWORD` 覆盖）。
 
 | 账号 | 角色 | 说明 |
@@ -47,13 +49,13 @@ DEVECO_SDK_HOME=/Applications/DevEco-Studio.app/Contents/sdk \
 
 1. **不重叠**：`[start, end)` 半开区间，与 `pending`/`approved` 均不可重叠，首尾相接允许；冲突检查在 SQLite `BEGIN IMMEDIATE` 写事务内完成，并发双写只成功一个。
 2. **状态机**：`pending → approved/rejected/cancelled`，`approved → cancelled`，`waitlisted → pending/cancelled`；`rejected`/`cancelled` 为终态。非法流转返回 `INVALID_TRANSITION`。
-3. **权限**：集中在 `permissions.py` 的 policy 函数，接口层与 service 层共用；越权返回 `FORBIDDEN`。
+3. **权限**：集中在 `domain.py` 的 policy 函数，接口层与 service 层共用；越权返回 `FORBIDDEN`。
 
 ## 架构与约束落点（反金字塔）
 
 | 层级 | 落点 |
 |---|---|
-| L1 架构 | 表结构唯一真相源 `models.py`（metadata 建表，无手写 DDL）；授权集中 `permissions.py`；写路径唯一入口 `service.py`/`admin_service.py`；`BEGIN IMMEDIATE` 从结构上杜绝并发冲突 |
+| L1 架构 | 表结构唯一真相源 `models.py`（metadata 建表，无手写 DDL）；授权集中 `domain.py`；写路径唯一入口 `service.py`；`BEGIN IMMEDIATE` 从结构上杜绝并发冲突 |
 | L2 静态 | `ruff check`、`mypy --strict`、pytest（单元 + hypothesis 属性 + 并发 + 契约）、OpenAPI 自动生成 |
 | L3 运行 | 真实 HTTP 全链路 `verify_live.py` + 并发双写测试 + 鸿蒙 HAP 编译产物 |
 | L4 文档 | 仅本文件，写启动与规则；其余信息以代码/测试为准 |
@@ -64,9 +66,9 @@ DEVECO_SDK_HOME=/Applications/DevEco-Studio.app/Contents/sdk \
 ```bash
 cd server-python && source .venv/bin/activate
 ruff check app tests          # All checks passed!
-mypy app                      # Success: no issues found in 20 source files
+mypy app                      # Success: no issues found in 9 source files
 python -m pytest tests -q     # 46 passed（规则/API/并发/增强能力/生产配置/OpenAPI 契约）
-python verify_live.py         # ALL_LIVE_CHECKS_PASSED（需先启动服务）
+python verify_live.py         # 真实 HTTP 全链路（需先启动服务；重复运行建议先 --reset 重建库）
 ```
 
 真实 HTTP 链路（服务访问日志实测）：登录 → 建预约 201 → 冲突 409 → 越权 403 → 审批 200 → 重复审批 409 → 通知 → 取消 200 → 释放重建 201 → 候补 201 → 幂等重放 → 用户管理 → 委托 → 统计/CSV 全 200。
@@ -77,17 +79,14 @@ python verify_live.py         # ALL_LIVE_CHECKS_PASSED（需先启动服务）
 
 ```
 server-python/app/
-  models.py          # 表结构唯一真相源（ORM + 约束 + 索引）
-  database.py        # metadata 建表 + BEGIN IMMEDIATE 事务
-  domain_rules.py    # 纯函数业务规则（重叠/时长/状态机）
-  permissions.py     # 集中式授权策略
-  service.py         # 预约写路径唯一入口
-  admin_service.py   # 用户/委托/违规/模板
-  waitlist_service.py/notification_service.py/stats_service.py
-  events.py          # 通知与审计单一出口
-  security.py        # 密码哈希
-  idempotency.py     # 幂等中间件
-  auth.py / schemas.py / enums.py / errors.py / config.py / seed.py
+  config.py          # 配置中心与生产模式强校验
+  models.py          # 表结构/枚举/状态机唯一真相源（ORM + 约束 + 索引）
+  schemas.py         # Pydantic 请求/响应契约
+  domain.py          # 领域内核：结构化错误、纯规则、密码哈希、JWT 解码、授权策略
+  database.py        # SQLite 引擎、BEGIN IMMEDIATE 事务、通用 CRUD 与通知/审计出口
+  service.py         # 业务服务层：预约写路径、候补转正、统计报表、用户/委托/违规/模板
+  main.py            # FastAPI 入口：鉴权依赖、幂等中间件、异常转换、27 条路由
+  seed.py            # 演示数据初始化
 server-python/tests/  # 规则/API/并发/增强能力/契约测试
 harmony/entry/src/main/ets/
   model/ Types.ets / Session.ets / EnvConfig.ets
